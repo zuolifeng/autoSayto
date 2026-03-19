@@ -3,21 +3,39 @@
 """
 屏幕读取模块
 负责截取屏幕区域和OCR文字识别
+支持 Windows 和 macOS
 """
 
 import cv2
 import numpy as np
-from PIL import Image, ImageGrab
+from PIL import Image
 import pytesseract
 from paddleocr import PaddleOCR
 import pyautogui
+import platform
+import subprocess
+import shutil
 
 class ScreenReader:
     def __init__(self):
+        self.system = platform.system()
+        
         # 初始化PaddleOCR（中文效果更好）
         self.ocr = PaddleOCR(use_angle_cls=True, lang='ch')
-        # 初始化Tesseract作为备选
-        pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+        
+        # 根据平台设置Tesseract路径
+        if self.system == 'Windows':
+            pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+        elif self.system == 'Darwin':
+            # macOS: 优先使用 Homebrew 安装路径
+            brew_path = '/opt/homebrew/bin/tesseract'
+            brew_path_intel = '/usr/local/bin/tesseract'
+            if shutil.which('tesseract'):
+                pytesseract.pytesseract.tesseract_cmd = shutil.which('tesseract')
+            elif shutil.which(brew_path):
+                pytesseract.pytesseract.tesseract_cmd = brew_path
+            elif shutil.which(brew_path_intel):
+                pytesseract.pytesseract.tesseract_cmd = brew_path_intel
         
     def capture_region(self, x, y, width, height):
         """
@@ -29,14 +47,40 @@ class ScreenReader:
             PIL Image对象
         """
         try:
-            # 使用PIL截图
-            screenshot = ImageGrab.grab(bbox=(x, y, x + width, y + height))
-            return screenshot
+            if self.system == 'Darwin':
+                # macOS: 使用 screencapture 命令（更可靠）
+                return self._capture_region_macos(x, y, width, height)
+            else:
+                # Windows: 使用PIL ImageGrab
+                from PIL import ImageGrab
+                screenshot = ImageGrab.grab(bbox=(x, y, x + width, y + height))
+                return screenshot
         except Exception as e:
             print(f"截图失败: {e}")
-            # 备用方法：使用pyautogui
+            # 备用方法：使用pyautogui（跨平台）
             screenshot = pyautogui.screenshot(region=(x, y, width, height))
             return screenshot
+            
+    def _capture_region_macos(self, x, y, width, height):
+        """
+        macOS专用截图方法，使用系统screencapture命令
+        """
+        import tempfile
+        tmp_file = tempfile.mktemp(suffix='.png')
+        try:
+            # screencapture -R x,y,w,h 截取指定区域
+            subprocess.run(
+                ['screencapture', '-R', f'{x},{y},{width},{height}', '-x', tmp_file],
+                check=True, capture_output=True
+            )
+            screenshot = Image.open(tmp_file)
+            # 复制到内存中，以便删除临时文件
+            screenshot = screenshot.copy()
+            return screenshot
+        finally:
+            import os
+            if os.path.exists(tmp_file):
+                os.remove(tmp_file)
             
     def extract_text_tesseract(self, image):
         """

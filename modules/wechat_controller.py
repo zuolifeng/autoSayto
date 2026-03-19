@@ -3,15 +3,20 @@
 """
 微信控制器模块
 负责模拟用户操作发送消息
+支持 Windows 和 macOS
 """
 
 import pyautogui
 import time
 import pyperclip
+import platform
+import subprocess
 
 class WeChatController:
     def __init__(self):
-        # 设置pyautogui的安全措施
+        self.system = platform.system()
+        
+        # 设置 pyautogui 的安全措施
         pyautogui.FAILSAFE = True  # 鼠标移到左上角可紧急停止
         pyautogui.PAUSE = 0.5      # 操作间隔时间
         
@@ -31,7 +36,7 @@ class WeChatController:
             self._press_enter()
             return True
         except Exception as e:
-            print(f"发送消息失败: {e}")
+            print(f"发送消息失败：{e}")
             return False
             
     def _send_via_clipboard(self, message):
@@ -48,8 +53,11 @@ class WeChatController:
             # 确保微信窗口处于激活状态
             self._activate_wechat()
             
-            # Ctrl+V 粘贴
-            pyautogui.hotkey('ctrl', 'v')
+            # 根据平台使用不同的粘贴快捷键
+            if self.system == 'Darwin':
+                pyautogui.hotkey('command', 'v')
+            else:
+                pyautogui.hotkey('ctrl', 'v')
             
             # 恢复原始剪贴板内容
             time.sleep(0.1)
@@ -82,8 +90,48 @@ class WeChatController:
         """
         激活微信窗口
         """
+        if self.system == 'Darwin':
+            # macOS: 使用 AppleScript 激活微信
+            self._activate_wechat_macos()
+        else:
+            # Windows: 使用 win32gui 或备用方案
+            self._activate_wechat_windows()
+            
+    def _activate_wechat_macos(self):
+        """
+        macOS: 使用 AppleScript 激活微信窗口
+        """
         try:
-            # 方法1：通过窗口标题激活（Windows）
+            # 尝试使用 AppleScript 激活微信
+            applescript = '''
+            tell application "System Events"
+                if exists (processes where name is "WeChat") then
+                    set frontmost of processes where name is "WeChat" to true
+                else if exists (processes where name is "微信") then
+                    set frontmost of processes where name is "微信" to true
+                end if
+            end tell
+            '''
+            subprocess.run(['osascript', '-e', applescript], check=True, capture_output=True)
+            time.sleep(0.5)
+        except subprocess.CalledProcessError as e:
+            print(f"AppleScript 激活失败：{e}")
+            # 备用方案：尝试使用 Spotlight 打开微信
+            try:
+                subprocess.run(['open', '-a', 'WeChat'], check=True, capture_output=True)
+                time.sleep(1)
+            except:
+                # 最后方案：点击屏幕某个位置
+                pyautogui.click(x=100, y=100)
+        except Exception as e:
+            print(f"macOS 激活微信异常：{e}")
+            pyautogui.click(x=100, y=100)
+            
+    def _activate_wechat_windows(self):
+        """
+        Windows: 使用 win32gui 激活微信窗口
+        """
+        try:
             import win32gui
             import win32con
             
@@ -99,19 +147,19 @@ class WeChatController:
                 return
                 
         except ImportError:
-            # win32gui不可用时的备选方案
+            # win32gui 不可用时的备选方案
             pass
         except Exception:
             pass
             
-        # 方法2：通过快捷键激活微信
+        # 备用方案：通过快捷键激活微信
         try:
             # 假设微信在任务栏的第一个位置
-            pyautogui.hotkey('win', '1')  # Windows徽标键 + 数字键1
+            pyautogui.hotkey('win', '1')
             time.sleep(1)
         except:
-            # 方法3：移动鼠标到大概位置点击
-            pyautogui.click(x=100, y=100)  # 需要根据实际情况调整
+            # 方法 3：移动鼠标到大概位置点击
+            pyautogui.click(x=100, y=100)
             
     def click_send_button(self):
         """
@@ -157,7 +205,7 @@ class WeChatController:
             pyautogui.press('backspace', presses=4)  # 删除测试文字
             return True
         except Exception as e:
-            print(f"测试输入区域失败: {e}")
+            print(f"测试输入区域失败：{e}")
             return False
             
     def set_custom_coordinates(self, x, y):
@@ -179,3 +227,9 @@ class WeChatController:
         """
         chat_pos = self.find_chat_input_area()
         pyautogui.moveTo(chat_pos)
+        
+    def get_screen_size(self):
+        """
+        获取屏幕尺寸（用于调试）
+        """
+        return pyautogui.size()
